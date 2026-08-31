@@ -105,8 +105,12 @@ RUN mkdir -p /tmp/.npm && chmod 1777 /tmp
 
 USER appuser
 
+# Issue #918: Use the cheap /healthz liveness endpoint instead of /health.
+# /healthz returns immediately (process.uptime only — no DB, no RPC, no cache),
+# so a brief DB or RPC blip will NOT trigger a container restart loop.
+# Use `curl /health` or the /readyz probe for full dependency diagnostics.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=15s --retries=3 \
-  CMD wget --no-verbose --tries=1 --spider http://localhost:3000/health || exit 1
+  CMD wget --no-verbose --tries=1 --spider http://localhost:3000/healthz || exit 1
 
 # 4001: libp2p listen port (P2P_LISTEN_ADDR), only relevant when P2P_ENABLED=true.
 EXPOSE 3000 4001

@@ -292,14 +292,20 @@ export function createApp(options: AppOptions): express.Express {
   );
 
   // Liveness probe - basic check that service is alive
-  app.get('/livez', (_req, res) => {
+  // /healthz is the canonical Docker/Compose liveness endpoint (#918):
+  //   - Zero external I/O — no DB round-trips, no RPC calls, no cache pings
+  //   - Safe to call every 10 s from Docker HEALTHCHECK / compose healthcheck
+  //   - Use /health for full readiness/dependency diagnostics (humans & monitors)
+  const livenessHandler: express.RequestHandler = (_req, res) => {
     if (isShuttingDown()) {
       return res.status(503).json({ status: 'dead', reason: 'shutting_down' });
     }
-
     const liveness = getLivenessStatus(serviceStartTime);
     res.json(liveness);
-  });
+  };
+
+  app.get('/healthz', livenessHandler); // Docker/Compose HEALTHCHECK (#918)
+  app.get('/livez', livenessHandler);   // k8s liveness probe (existing)
 
   // Readiness probe - detailed check if service can handle traffic
   app.get('/readyz', (_req, res) => {

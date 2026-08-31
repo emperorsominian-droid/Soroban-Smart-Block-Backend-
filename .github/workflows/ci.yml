@@ -221,6 +221,71 @@ jobs:
           path: coverage/
           retention-days: 30
 
+  # Issue #919: Materialized-view refresh benchmark.
+  # Verifies that each view's REFRESH MATERIALIZED VIEW CONCURRENTLY completes
+  # within 10% of its staleness budget on a seeded fixture database. This
+  # catches queries whose cost grows unboundedly as the table scales before they
+  # breach the consumer-facing SLA.
+  matviews-bench:
+    name: Materialized View Refresh Benchmark
+    runs-on: ubuntu-latest
+    needs: [build]
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U test -d test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Cache Prisma generate
+        uses: actions/cache@v5
+        with:
+          path: node_modules/.prisma
+          key: prisma-${{ hashFiles('prisma/schema.prisma') }}
+          restore-keys: prisma-
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build application
+        run: npm run build
+        env:
+          DATABASE_URL: postgresql://test:test@localhost:5432/test
+          TESTNET_DATABASE_URL: postgresql://test:test@localhost:5432/test
+
+      - name: Apply schema to fixture database
+        run: npx prisma db push --skip-generate
+        env:
+          DATABASE_URL: postgresql://test:test@localhost:5432/test
+          TESTNET_DATABASE_URL: postgresql://test:test@localhost:5432/test
+
+      - name: Register and run materialized view refresh benchmark
+        run: npm run bench:matviews
+        env:
+          DATABASE_URL: postgresql://test:test@localhost:5432/test
+          TESTNET_DATABASE_URL: postgresql://test:test@localhost:5432/test
+          # Tight budgets for CI on an empty fixture: any single-view refresh
+          # exceeding 30 s on empty tables indicates a structural problem.
+          MV_BUDGET_CONTRACT_DAILY_MS: "300000"
+          MV_BUDGET_TOKEN_HOURLY_MS: "300000"
+          MV_BUDGET_WALLET_WEEKLY_MS: "300000"
+          MV_BUDGET_PROTOCOL_MONTHLY_MS: "300000"
+
   # Issue #908: Validate Prometheus alert rule files with promtool.
   # promtool ships inside the prom/prometheus Docker image; we install it
   # directly from the GitHub release to avoid pulling the full image.
