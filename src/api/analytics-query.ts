@@ -28,6 +28,7 @@ import {
   getWalletCreationRate,
   getTokenTransferHeatmap,
   getProtocolMonthlySummary,
+  getViewRefreshStatus,
 } from '../analytics/materialized-views/views';
 import { listLineage } from '../analytics/data-quality/checks';
 
@@ -306,5 +307,68 @@ analyticsQueryRouter.get(
     const limit = Math.min(parseInt(String(req.query.limit ?? '20'), 10), 100);
     const records = listLineage(limit);
     res.json({ lineage: records, count: records.length });
+  }),
+);
+
+// ── GET /analytics/views/status — Materialized-view staleness dashboard (issue #919) ──
+
+/**
+ * @swagger
+ * /api/v1/analytics/views/status:
+ *   get:
+ *     summary: Per-view last-refresh timestamps and staleness flags
+ *     description: |
+ *       Returns the last-refresh timestamp, refresh duration, staleness budget,
+ *       and stale flag for every PostgreSQL materialized view managed by this
+ *       service. Consumers (dashboards, on-call pages) should poll this endpoint
+ *       to detect frozen data before users do.
+ *
+ *       **isStale** is true when:
+ *         - The view has never been refreshed since this process started, OR
+ *         - `stalenessMs > budgetMs` (age since last refresh exceeds the configured
+ *           budget for that view, e.g. `MV_BUDGET_TOKEN_HOURLY_MS`).
+ *     tags: [Analytics Data Lake]
+ *     responses:
+ *       200:
+ *         description: View refresh status for all managed views
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 views:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       viewName:        { type: string }
+ *                       lastRefreshedAt: { type: string, nullable: true, format: date-time }
+ *                       lastRefreshMs:   { type: integer, nullable: true }
+ *                       refreshing:      { type: boolean }
+ *                       successCount:    { type: integer }
+ *                       errorCount:      { type: integer }
+ *                       lastError:       { type: string, nullable: true }
+ *                       stalenessMs:     { type: integer, nullable: true }
+ *                       budgetMs:        { type: integer }
+ *                       isStale:         { type: boolean }
+ *                       lastWatermark:   { type: string, nullable: true, format: date-time }
+ *                 anyStale:
+ *                   type: boolean
+ *                   description: true if any view has exceeded its staleness budget
+ *                 timestamp:
+ *                   type: string
+ *                   format: date-time
+ */
+analyticsQueryRouter.get(
+  '/views/status',
+  asyncHandler(async (_req: Request, res: Response) => {
+    const views = getViewRefreshStatus();
+    const anyStale = views.some((v) => v.isStale);
+
+    res.json({
+      views,
+      anyStale,
+      timestamp: new Date().toISOString(),
+    });
   }),
 );

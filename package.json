@@ -39,6 +39,7 @@
     "bench:event-decoding": "vitest run src/benchmarks/event-decoding.bench.ts",
     "bench:api-responses": "vitest run src/benchmarks/api-responses.bench.ts",
     "bench:rpc-calls": "vitest run src/benchmarks/rpc-calls.bench.ts",
+    "bench:matviews": "tsx scripts/bench-matviews.ts",
     "bench:compare": "ts-node src/benchmarks/cli.ts compare",
     "bench:report": "ts-node src/benchmarks/cli.ts report",
     "postinstall": "prisma generate",
